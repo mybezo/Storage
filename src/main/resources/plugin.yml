@@ -1,0 +1,24 @@
+name: Storage
+version: '${project.version}'
+main: id.irwan.storage.StoragePlugin
+api-version: '1.21'
+description: Shared gear storage between realms, kept in MariaDB.
+authors: [mybezo]
+# downloaded by the server on the first start, nothing is shaded into the jar
+libraries:
+  - com.zaxxer:HikariCP:6.3.0
+  - org.mariadb.jdbc:mariadb-java-client:3.5.3
+
+commands:
+  storage:
+    description: Opens your storage, shared with the other realms.
+    usage: /storage [reload]
+    aliases: [realmstorage]
+
+permissions:
+  storage.use:
+    description: Use /storage.
+    default: true
+  storage.admin:
+    description: Reload the configuration.
+    default: op

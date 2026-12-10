@@ -1,0 +1,74 @@
+# Storage: a gear storage that every realm connected to the same database shares.
+# Every server needs the same database settings; "realm" only names this server in the log.
+
+database:
+  host: 127.0.0.1
+  port: 3306
+  name: storage
+  user: storage
+  password: change-me
+  # size of the connection pool
+  pool-size: 4
+
+# the name of this realm, written in the log table (skyblock, survival, ...)
+realm: skyblock
+
+# the most items one player keeps in the storage
+max-items: 54
+
+# What may go in. A material is gear when its name ends with one of these suffixes or is listed in "materials".
+gear:
+  suffixes:
+    - _HELMET
+    - _CHESTPLATE
+    - _LEGGINGS
+    - _BOOTS
+    - _SWORD
+    - _AXE
+    - _PICKAXE
+    - _SHOVEL
+    - _HOE
+    - _SPEAR
+  materials:
+    - BOW
+    - CROSSBOW
+    - TRIDENT
+    - MACE
+    - SHEARS
+    - FISHING_ROD
+    - ELYTRA
+    - SHIELD
+    - FLINT_AND_STEEL
+    - BRUSH
+    - WARPED_FUNGUS_ON_A_STICK
+    - CARROT_ON_A_STICK
+  # never accepted, even if it matches the lists above
+  blocked-materials: []
+
+messages:
+  prefix: "&8[&bStorage&8] "
+  title: "&8Storage &7(page %page%/%pages%)"
+  stored: "&aStored &f%item%&a."
+  taken: "&aTaken &f%item%&a."
+  not-gear: "&cOnly gear can go in the storage."
+  full: "&cYour storage is full (%max% items)."
+  inventory-full: "&cYour inventory is full, free a slot first."
+  already-taken: "&cThat item is not in the storage any more."
+  busy: "&cWait a moment, the last action is not done yet."
+  error: "&cThe storage database is not reachable, try again later."
+  no-permission: "&cYou do not have permission."
+  reloaded: "&aConfiguration reloaded."
+  player-only: "Only a player can open the storage."
+  gui:
+    info-name: "&bYour storage"
+    info-lore:
+      - "&7Items: &f%count%&7/&f%max%"
+      - ""
+      - "&7Click an item of your inventory"
+      - "&7to put it in."
+      - "&7Click an item here to take it out."
+      - "&7Shared with the other realms."
+    previous: "&ePrevious page"
+    next: "&eNext page"
+    take-hint: "&8Click to take it out"
+    broken-item: "&cThis item cannot be read"
