@@ -1,5 +1,5 @@
-# Storage: a gear storage that every realm connected to the same database shares.
-# Every server needs the same database settings; "realm" only names this server in the log.
+# Storage: a gear storage shared by every realm that uses the same database.
+# All servers need identical database settings. "realm" only names this server in the log.
 
 database:
   host: 127.0.0.1
@@ -7,16 +7,17 @@ database:
   name: storage
   user: storage
   password: change-me
-  # size of the connection pool
+  # number of database connections kept open
   pool-size: 4
 
-# the name of this realm, written in the log table (skyblock, survival, ...)
+# Name of this realm, written to the log table (skyblock, survival, ...)
 realm: skyblock
 
-# the most items one player keeps in the storage (the menu has 27 slots, so 27 is the highest that makes sense)
+# Maximum items per player. The menu has 27 slots, so values above 27 are capped.
 max-items: 27
 
-# What may go in. A material is gear when its name ends with one of these suffixes or is listed in "materials".
+# What may be stored. A material counts as gear when its name ends with one of
+# the suffixes or is listed under "materials".
 gear:
   suffixes:
     - _HELMET
@@ -42,25 +43,25 @@ gear:
     - BRUSH
     - WARPED_FUNGUS_ON_A_STICK
     - CARROT_ON_A_STICK
-  # never accepted, even if it matches the lists above
+  # Never accepted, even if it matches the lists above
   blocked-materials: []
 
 messages:
   prefix: "&8[&bStorage&8] "
   stored: "&aStored &f%item%&a."
   taken: "&aTaken &f%item%&a."
-  not-gear: "&cOnly gear can go in the storage."
+  not-gear: "&cOnly gear can be stored."
   full: "&cYour storage is full (%max% items)."
-  inventory-full: "&cYour inventory is full, free a slot first."
-  already-taken: "&cThat item is not in the storage any more."
-  busy: "&cWait a moment, the last action is not done yet."
-  error: "&cThe storage database is not reachable, try again later."
-  staff-only: "&cYou do not have permission to open the storage of others."
+  inventory-full: "&cYour inventory is full. Free up a slot first."
+  already-taken: "&cThat item is no longer in the storage."
+  busy: "&cPlease wait, your last action is still being processed."
+  error: "&cThe storage database is unavailable. Please try again later."
+  staff-only: "&cYou do not have permission to open other players' storage."
   usage-staff: "&cUsage: /storage view <player>"
   no-permission: "&cYou do not have permission."
   reloaded: "&aConfiguration reloaded."
-  player-only: "Only a player can open the storage."
+  player-only: "Only players can open the storage."
   gui:
     title: "Storage"
     title-staff: "Storage: %player%"
-    broken-item: "&cThis item cannot be read"
+    broken-item: "&cThis item could not be read"
