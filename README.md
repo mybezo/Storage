@@ -8,7 +8,7 @@ Put an item in on one server, take it out on another. Each item can only be take
 
 - **Two-way transfer** between any number of servers that share the same database.
 - **Personal storage.** Players only ever see their own items.
-- **Simple menu.** `/storage` opens a 27-slot chest. Click gear in your inventory to store it, click an item in the menu to take it out.
+- **Simple menu.** `/storage` opens a 27-slot chest. Drag gear from your inventory into the menu to store it (or shift-click it), pick an item up from the menu to take it out.
 - **Gear only.** Armor, weapons and tools by default; fully configurable.
 - **Lossless.** Items are stored exactly as they are, including enchantments, custom names and Slimefun data.
 - **Safe against duplication.** Taking an item is a single atomic database operation, and every item is removed from the player before it is written.

@@ -7,6 +7,7 @@ import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
+import org.bukkit.event.inventory.InventoryAction;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
@@ -132,20 +133,21 @@ final class StorageGui implements InventoryHolder {
 
     // ---- actions ----
 
-    private void click(int slot) {
+    /** a click on a stored item: it ends on the cursor (like a chest) or, with shift, in the inventory */
+    private void click(int slot, boolean toCursor) {
         if (slot >= 0 && slot < rows.size()) {
-            take(rows.get(slot));
+            take(rows.get(slot), toCursor);
         }
     }
 
     /** takes a stored item out, the delete decides which realm gets it */
-    private void take(@NotNull Database.Row row) {
+    private void take(@NotNull Database.Row row, boolean toCursor) {
         final Settings settings = plugin.settings();
         final ItemStack item = read(row);
         if (item == null) {
             return;
         }
-        if (player.getInventory().firstEmpty() == -1) {
+        if (!toCursor && player.getInventory().firstEmpty() == -1) {
             player.sendMessage(settings.message("inventory-full"));
             return;
         }
@@ -168,33 +170,48 @@ final class StorageGui implements InventoryHolder {
                     load(false);
                     return;
                 }
-                final var left = player.getInventory().addItem(item);
-                if (!left.isEmpty()) {
-                    // the inventory filled up meanwhile: the item goes back, it is never lost
-                    final byte[] data = item.serializeAsBytes();
-                    Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
-                        try {
-                            plugin.database().insertForce(owner, data, settings.realm);
-                        } catch (SQLException | RuntimeException e) {
-                            plugin.getLogger().log(Level.SEVERE, "Could not put back an item of " + owner, e);
-                        }
-                    });
-                } else {
-                    final String name = nameOf(item);
-                    player.sendMessage(settings.message("taken", "item", name));
-                    Bukkit.getScheduler().runTaskAsynchronously(plugin,
-                        () -> plugin.database().log(owner, "TAKE", settings.realm, logName(name)));
-                }
-                load(false);
+                deliver(item, toCursor);
             });
         });
     }
 
-    /** puts the item of a slot of the player's inventory in the storage */
-    private void put(@NotNull Inventory source, int slot) {
+    /** gives a claimed item to the player, whatever is left goes back in the storage: it is never lost */
+    private void deliver(@NotNull ItemStack item, boolean toCursor) {
         final Settings settings = plugin.settings();
-        final ItemStack item = source.getItem(slot);
-        if (item == null || item.getType().isAir()) {
+        ItemStack rest = null;
+        if (toCursor && player.getItemOnCursor().getType().isAir()) {
+            player.setItemOnCursor(item);
+        } else {
+            final var left = player.getInventory().addItem(item);
+            if (!left.isEmpty()) {
+                rest = left.values().iterator().next();
+            }
+        }
+        if (rest != null) {
+            final byte[] data = rest.serializeAsBytes();
+            Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
+                try {
+                    plugin.database().insertForce(owner, data, settings.realm);
+                } catch (SQLException | RuntimeException e) {
+                    plugin.getLogger().log(Level.SEVERE, "Could not put back an item of " + owner, e);
+                }
+            });
+        } else {
+            final String name = nameOf(item);
+            player.sendMessage(settings.message("taken", "item", name));
+            Bukkit.getScheduler().runTaskAsynchronously(plugin,
+                () -> plugin.database().log(owner, "TAKE", settings.realm, logName(name)));
+        }
+        load(false);
+    }
+
+    /**
+     * Puts an item in the storage. {@code remove} takes the item away from where the player had it (cursor or
+     * inventory) and only runs once the item is accepted, so it cannot be used while it is on its way.
+     */
+    private void put(@NotNull ItemStack item, @NotNull Runnable remove) {
+        final Settings settings = plugin.settings();
+        if (item.getType().isAir()) {
             return;
         }
         if (!settings.isGear(item.getType())) {
@@ -205,9 +222,8 @@ final class StorageGui implements InventoryHolder {
             player.sendMessage(settings.message("busy"));
             return;
         }
-        // out of the inventory first, so it cannot be used or moved while it is on its way
+        remove.run();
         final ItemStack taken = item.clone();
-        source.setItem(slot, null);
         final byte[] data = taken.serializeAsBytes();
         Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
             boolean stored = false;
@@ -255,6 +271,13 @@ final class StorageGui implements InventoryHolder {
 
     // ---- events ----
 
+    /** clicks in the player's own inventory that behave like in any chest and need no handling */
+    private static final Set<InventoryAction> PLAIN = Set.of(
+        InventoryAction.PICKUP_ALL, InventoryAction.PICKUP_HALF, InventoryAction.PICKUP_SOME,
+        InventoryAction.PICKUP_ONE, InventoryAction.PLACE_ALL, InventoryAction.PLACE_SOME,
+        InventoryAction.PLACE_ONE, InventoryAction.SWAP_WITH_CURSOR, InventoryAction.DROP_ALL_SLOT,
+        InventoryAction.DROP_ONE_SLOT);
+
     static final class Listener implements org.bukkit.event.Listener {
 
         private final StoragePlugin plugin;
@@ -269,23 +292,47 @@ final class StorageGui implements InventoryHolder {
             if (!(top.getHolder() instanceof StorageGui gui)) {
                 return;
             }
-            // nothing moves by itself in this menu: every click is handled here
-            event.setCancelled(true);
             final Inventory clicked = event.getClickedInventory();
             if (clicked == null) {
+                event.setCancelled(true);
                 return;
             }
+            final boolean shift = event.isShiftClick();
             if (clicked == top) {
-                gui.click(event.getSlot());
-            } else if (clicked == gui.player.getInventory()) {
-                gui.put(clicked, event.getSlot());
+                // the menu never moves items by itself: it stores and takes through the database
+                event.setCancelled(true);
+                final ItemStack cursor = event.getCursor();
+                if (!cursor.getType().isAir()) {
+                    // an item dropped on the menu goes in, wherever it lands
+                    gui.put(cursor.clone(), () -> gui.player.setItemOnCursor(null));
+                } else if (shift || event.isLeftClick() || event.isRightClick()) {
+                    gui.click(event.getSlot(), !shift);
+                }
+                return;
+            }
+            if (shift) {
+                // shift-click on an item of the inventory sends it to the storage
+                event.setCancelled(true);
+                final int slot = event.getSlot();
+                final ItemStack item = clicked.getItem(slot);
+                if (item != null) {
+                    gui.put(item.clone(), () -> clicked.setItem(slot, null));
+                }
+            } else if (!PLAIN.contains(event.getAction())) {
+                event.setCancelled(true);
             }
         }
 
         @EventHandler(priority = EventPriority.HIGHEST)
         public void onDrag(@NotNull InventoryDragEvent event) {
-            if (event.getView().getTopInventory().getHolder() instanceof StorageGui) {
+            final Inventory top = event.getView().getTopInventory();
+            if (!(top.getHolder() instanceof StorageGui gui)) {
+                return;
+            }
+            // a stack dragged over the menu goes in
+            if (event.getRawSlots().stream().anyMatch(slot -> slot < top.getSize())) {
                 event.setCancelled(true);
+                gui.put(event.getOldCursor().clone(), () -> gui.player.setItemOnCursor(null));
             }
         }
 
