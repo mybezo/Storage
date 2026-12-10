@@ -38,7 +38,7 @@ final class Settings {
         password = config.getString("database.password", "");
         poolSize = Math.max(1, config.getInt("database.pool-size", 4));
         realm = config.getString("realm", "realm");
-        maxItems = Math.max(1, config.getInt("max-items", 54));
+        maxItems = Math.max(1, Math.min(27, config.getInt("max-items", 27)));
 
         for (String suffix : config.getStringList("gear.suffixes")) {
             suffixes.add(suffix.toUpperCase(Locale.ROOT));

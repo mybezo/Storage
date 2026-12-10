@@ -92,17 +92,42 @@ public final class StoragePlugin extends JavaPlugin {
             sender.sendMessage(settings.raw("player-only"));
             return true;
         }
+        if (args.length > 0 && args[0].equalsIgnoreCase("view")) {
+            if (!player.hasPermission("storage.staff")) {
+                player.sendMessage(settings.message("staff-only"));
+            } else if (args.length < 2) {
+                player.sendMessage(settings.message("usage-staff"));
+            } else {
+                StorageGui.openFor(this, player, args[1]);
+            }
+            return true;
+        }
         if (!player.hasPermission("storage.use")) {
             player.sendMessage(settings.message("no-permission"));
             return true;
         }
-        StorageGui.open(this, player, 0);
+        StorageGui.open(this, player);
         return true;
     }
 
     @Override
     public List<String> onTabComplete(
         @NotNull CommandSender sender, @NotNull Command command, @NotNull String alias, String @NotNull [] args) {
-        return args.length == 1 && sender.hasPermission("storage.admin") ? List.of("reload") : List.of();
+        if (args.length == 1) {
+            final List<String> options = new java.util.ArrayList<>();
+            if (sender.hasPermission("storage.staff")) {
+                options.add("view");
+            }
+            if (sender.hasPermission("storage.admin")) {
+                options.add("reload");
+            }
+            return options;
+        }
+        if (args.length == 2 && args[0].equalsIgnoreCase("view") && sender.hasPermission("storage.staff")) {
+            final String prefix = args[1].toLowerCase(Locale.ROOT);
+            return Bukkit.getOnlinePlayers().stream().map(Player::getName)
+                .filter(n -> n.toLowerCase(Locale.ROOT).startsWith(prefix)).toList();
+        }
+        return List.of();
     }
 }

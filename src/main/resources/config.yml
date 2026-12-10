@@ -13,8 +13,8 @@ database:
 # the name of this realm, written in the log table (skyblock, survival, ...)
 realm: skyblock
 
-# the most items one player keeps in the storage
-max-items: 54
+# the most items one player keeps in the storage (the menu has 27 slots, so 27 is the highest that makes sense)
+max-items: 27
 
 # What may go in. A material is gear when its name ends with one of these suffixes or is listed in "materials".
 gear:
@@ -47,7 +47,6 @@ gear:
 
 messages:
   prefix: "&8[&bStorage&8] "
-  title: "&8Storage &7(page %page%/%pages%)"
   stored: "&aStored &f%item%&a."
   taken: "&aTaken &f%item%&a."
   not-gear: "&cOnly gear can go in the storage."
@@ -56,19 +55,12 @@ messages:
   already-taken: "&cThat item is not in the storage any more."
   busy: "&cWait a moment, the last action is not done yet."
   error: "&cThe storage database is not reachable, try again later."
+  staff-only: "&cYou do not have permission to open the storage of others."
+  usage-staff: "&cUsage: /storage view <player>"
   no-permission: "&cYou do not have permission."
   reloaded: "&aConfiguration reloaded."
   player-only: "Only a player can open the storage."
   gui:
-    info-name: "&bYour storage"
-    info-lore:
-      - "&7Items: &f%count%&7/&f%max%"
-      - ""
-      - "&7Click an item of your inventory"
-      - "&7to put it in."
-      - "&7Click an item here to take it out."
-      - "&7Shared with the other realms."
-    previous: "&ePrevious page"
-    next: "&eNext page"
-    take-hint: "&8Click to take it out"
+    title: "Storage"
+    title-staff: "Storage: %player%"
     broken-item: "&cThis item cannot be read"

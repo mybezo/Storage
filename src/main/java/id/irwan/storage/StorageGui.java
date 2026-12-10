@@ -1,6 +1,5 @@
 package id.irwan.storage;
 
-import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
@@ -19,43 +18,40 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.sql.SQLException;
-import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 import java.util.logging.Level;
 
 /**
- * The menu of the storage: the items on top (one page of 45), the buttons in the last row. A click on an item of
+ * The menu of the storage: 27 slots, nothing but the items. A click on an item of
  * the player's own inventory puts it in, a click on a stored item takes it out. The database work runs off the
  * main thread, one action at a time per player.
  */
 final class StorageGui implements InventoryHolder {
 
-    private static final int PAGE_SIZE = 45;
-    private static final int SIZE = 54;
-    private static final int PREVIOUS = 45;
-    private static final int INFO = 49;
-    private static final int NEXT = 53;
+    private static final int SIZE = 27;
 
     /** players whose last action has not finished */
     private static final Set<UUID> BUSY = new HashSet<>();
 
     private final StoragePlugin plugin;
+    /** who looks at the menu */
     private final Player player;
+    /** whose storage it is: the viewer, or a player a staff member looks at */
     private final String owner;
+    private final String ownerName;
     private Inventory inventory;
-    private int page;
-    private int total;
-    /** what the slots of the current page hold, same order as the slots */
+    /** what the slots hold, same order as the slots */
     private List<Database.Row> rows = List.of();
 
-    private StorageGui(@NotNull StoragePlugin plugin, @NotNull Player player, int page) {
+    private StorageGui(@NotNull StoragePlugin plugin, @NotNull Player player, @NotNull String ownerName) {
         this.plugin = plugin;
         this.player = player;
-        this.owner = StoragePlugin.ownerOf(player);
-        this.page = page;
+        this.ownerName = ownerName;
+        this.owner = ownerName.toLowerCase(Locale.ROOT);
     }
 
     @Override
@@ -63,25 +59,28 @@ final class StorageGui implements InventoryHolder {
         return inventory;
     }
 
-    static void open(@NotNull StoragePlugin plugin, @NotNull Player player, int page) {
-        new StorageGui(plugin, player, page).load(true);
+    /** the storage of the player himself */
+    static void open(@NotNull StoragePlugin plugin, @NotNull Player player) {
+        new StorageGui(plugin, player, player.getName()).load(true);
+    }
+
+    /** the storage of someone else, for staff */
+    static void openFor(@NotNull StoragePlugin plugin, @NotNull Player staff, @NotNull String targetName) {
+        new StorageGui(plugin, staff, targetName).load(true);
+    }
+
+    private boolean foreign() {
+        return !owner.equals(StoragePlugin.ownerOf(player));
     }
 
     // ---- loading and drawing ----
 
-    /** reads the page from the database, then draws it on the main thread */
+    /** reads the items from the database, then draws them on the main thread */
     private void load(boolean open) {
-        final int wanted = Math.max(0, page);
         Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
             try {
-                final Database database = plugin.database();
-                final int count = database.count(owner);
-                final int pages = Math.max(1, (count + PAGE_SIZE - 1) / PAGE_SIZE);
-                final int shown = Math.min(wanted, pages - 1);
-                final List<Database.Row> list = database.page(owner, shown * PAGE_SIZE, PAGE_SIZE);
+                final List<Database.Row> list = plugin.database().page(owner, 0, SIZE);
                 Bukkit.getScheduler().runTask(plugin, () -> {
-                    page = shown;
-                    total = count;
                     rows = list;
                     draw(open);
                 });
@@ -97,59 +96,30 @@ final class StorageGui implements InventoryHolder {
             return;
         }
         final Settings settings = plugin.settings();
-        final int pages = Math.max(1, (total + PAGE_SIZE - 1) / PAGE_SIZE);
         if (inventory == null) {
-            inventory = Bukkit.createInventory(this, SIZE, settings.component(
-                settings.raw("title"), "page", Integer.toString(page + 1), "pages", Integer.toString(pages)));
+            final String title = foreign() ? settings.raw("gui.title-staff") : settings.raw("gui.title");
+            inventory = Bukkit.createInventory(this, SIZE, settings.component(title, "player", ownerName));
         }
         inventory.clear();
         for (int i = 0; i < rows.size(); i++) {
             inventory.setItem(i, display(rows.get(i)));
         }
-        if (page > 0) {
-            inventory.setItem(PREVIOUS, button(Material.ARROW, settings.raw("gui.previous")));
-        }
-        if (page < pages - 1) {
-            inventory.setItem(NEXT, button(Material.ARROW, settings.raw("gui.next")));
-        }
-        final List<Component> lore = new ArrayList<>();
-        for (String line : settings.rawList("gui.info-lore")) {
-            lore.add(settings.component(line, "count", Integer.toString(total), "max", Integer.toString(settings.maxItems))
-                .decoration(TextDecoration.ITALIC, false));
-        }
-        final ItemStack info = new ItemStack(Material.CHEST);
-        final ItemMeta meta = info.getItemMeta();
-        meta.displayName(settings.component(settings.raw("gui.info-name")).decoration(TextDecoration.ITALIC, false));
-        meta.lore(lore);
-        info.setItemMeta(meta);
-        inventory.setItem(INFO, info);
-
         if (open || player.getOpenInventory().getTopInventory().getHolder() != this) {
             player.openInventory(inventory);
         }
     }
 
-    private @NotNull ItemStack button(@NotNull Material material, @NotNull String name) {
-        final ItemStack item = new ItemStack(material);
-        final ItemMeta meta = item.getItemMeta();
-        meta.displayName(plugin.settings().component(name).decoration(TextDecoration.ITALIC, false));
-        item.setItemMeta(meta);
-        return item;
-    }
-
-    /** the stored item with a hint line, the stored bytes are never changed */
     private @NotNull ItemStack display(@NotNull Database.Row row) {
         final ItemStack item = read(row);
-        if (item == null) {
-            return button(Material.BARRIER, plugin.settings().raw("gui.broken-item"));
+        if (item != null) {
+            return item;
         }
-        final ItemMeta meta = item.getItemMeta();
-        final List<Component> lore = meta.hasLore() && meta.lore() != null ? new ArrayList<>(meta.lore()) : new ArrayList<>();
-        lore.add(Component.empty());
-        lore.add(plugin.settings().component(plugin.settings().raw("gui.take-hint")).decoration(TextDecoration.ITALIC, false));
-        meta.lore(lore);
-        item.setItemMeta(meta);
-        return item;
+        final ItemStack broken = new ItemStack(Material.BARRIER);
+        final ItemMeta meta = broken.getItemMeta();
+        meta.displayName(plugin.settings().component(plugin.settings().raw("gui.broken-item"))
+            .decoration(TextDecoration.ITALIC, false));
+        broken.setItemMeta(meta);
+        return broken;
     }
 
     private @Nullable ItemStack read(@NotNull Database.Row row) {
@@ -163,13 +133,7 @@ final class StorageGui implements InventoryHolder {
     // ---- actions ----
 
     private void click(int slot) {
-        if (slot == PREVIOUS && page > 0) {
-            page--;
-            load(false);
-        } else if (slot == NEXT) {
-            page++;
-            load(false);
-        } else if (slot >= 0 && slot < rows.size()) {
+        if (slot >= 0 && slot < rows.size()) {
             take(rows.get(slot));
         }
     }
@@ -219,7 +183,7 @@ final class StorageGui implements InventoryHolder {
                     final String name = nameOf(item);
                     player.sendMessage(settings.message("taken", "item", name));
                     Bukkit.getScheduler().runTaskAsynchronously(plugin,
-                        () -> plugin.database().log(owner, "TAKE", settings.realm, name));
+                        () -> plugin.database().log(owner, "TAKE", settings.realm, logName(name)));
                 }
                 load(false);
             });
@@ -262,7 +226,7 @@ final class StorageGui implements InventoryHolder {
                     final String name = nameOf(taken);
                     player.sendMessage(settings.message("stored", "item", name));
                     Bukkit.getScheduler().runTaskAsynchronously(plugin,
-                        () -> plugin.database().log(owner, "STORE", settings.realm, name));
+                        () -> plugin.database().log(owner, "STORE", settings.realm, logName(name)));
                 } else {
                     // not stored: the item goes back to the player
                     final var left = player.getInventory().addItem(taken);
@@ -274,6 +238,11 @@ final class StorageGui implements InventoryHolder {
                 load(false);
             });
         });
+    }
+
+    /** staff actions are marked in the log with the staff member's name */
+    private @NotNull String logName(@NotNull String item) {
+        return foreign() ? item + " (by " + player.getName() + ")" : item;
     }
 
     private static @NotNull String nameOf(@NotNull ItemStack item) {
