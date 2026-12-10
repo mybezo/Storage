@@ -9,7 +9,7 @@ Plugin Paper untuk memindahkan **gear** pemain antar realm (mis. skyblock ⇄ su
 
 ## Pasang
 1. Buat database dan user MariaDB.
-2. Taruh `SF_Storage-*.jar` di `plugins/` di semua server, isi `database.*` yang sama di `config.yml`.
+2. Taruh `Storage-*.jar` di `plugins/` di semua server, isi `database.*` yang sama di `config.yml`.
 3. Ubah `realm` per server (mis. `skyblock`, `survival`).
 4. `/storage` (izin `storage.use`), `/storage reload` (izin `storage.admin`).
 
