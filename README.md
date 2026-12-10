@@ -8,12 +8,12 @@ Put an item in on one server, take it out on another. Each item can only be take
 
 - **Two-way transfer** between any number of servers that share the same database.
 - **Personal storage.** Players only ever see their own items.
-- **Simple menu.** `/storage` opens a 27-slot chest. Drag gear from your inventory into the menu to store it (or shift-click it), pick an item up from the menu to take it out.
+- **Works like an ender chest.** `/storage` opens a normal 27-slot chest: drag, drop, shift-click and swap items exactly as you would in any chest.
 - **Gear only.** Armor, weapons and tools by default; fully configurable.
 - **Lossless.** Items are stored exactly as they are, including enchantments, custom names and Slimefun data.
-- **Safe against duplication.** Taking an item is a single atomic database operation, and every item is removed from the player before it is written.
+- **Safe against duplication.** A storage can only be open in one place at a time, on any realm. Every change is written to the database immediately, and the lock is released when the menu closes. If a server crashes the lock simply expires.
 - **Java, Bedrock, premium and cracked players.** Players are identified by name; Floodgate already gives Bedrock names their own prefix.
-- **Staff tools.** Staff can open and edit another player's storage, and every action is logged.
+- **Staff tools.** Staff can open and edit another player's storage, and every visit is logged.
 
 ## Requirements
 
@@ -56,7 +56,6 @@ database:
   pool-size: 4
 
 realm: skyblock     # name of this server, written to the log
-max-items: 27       # items per player (the menu has 27 slots)
 
 gear:
   suffixes: [_HELMET, _CHESTPLATE, _LEGGINGS, _BOOTS, _SWORD, _AXE, _PICKAXE, _SHOVEL, _HOE, _SPEAR]
@@ -70,8 +69,9 @@ A material counts as gear when its name ends with one of the `suffixes` or is li
 
 Two tables are created automatically:
 
-- `storage_items`: the stored items (owner, serialized item, realm, timestamp).
-- `storage_log`: one row per store/take, including the staff member's name when staff act on someone else's storage.
+- `storage_items`: the stored items (owner, serialized item, slot, realm, timestamp).
+- `storage_lock`: which menu currently has a player's storage open.
+- `storage_log`: one row each time staff open another player's storage.
 
 ## Building
 

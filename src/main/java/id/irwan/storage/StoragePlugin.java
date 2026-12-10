@@ -29,13 +29,9 @@ public final class StoragePlugin extends JavaPlugin {
 
     @Override
     public void onDisable() {
-        // players who look at the storage must not keep a menu that no longer works
-        for (Player player : Bukkit.getOnlinePlayers()) {
-            if (player.getOpenInventory().getTopInventory().getHolder() instanceof StorageGui) {
-                player.closeInventory();
-            }
-        }
         if (database != null) {
+            // open menus are written first, then the connections close
+            StorageGui.shutdown(this);
             database.close();
             database = null;
         }
@@ -98,7 +94,7 @@ public final class StoragePlugin extends JavaPlugin {
             } else if (args.length < 2) {
                 player.sendMessage(settings.message("usage-staff"));
             } else {
-                StorageGui.openFor(this, player, args[1]);
+                StorageGui.open(this, player, args[1]);
             }
             return true;
         }
@@ -106,7 +102,7 @@ public final class StoragePlugin extends JavaPlugin {
             player.sendMessage(settings.message("no-permission"));
             return true;
         }
-        StorageGui.open(this, player);
+        StorageGui.open(this, player, player.getName());
         return true;
     }
 

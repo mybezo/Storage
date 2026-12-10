@@ -12,12 +12,8 @@ import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 
-/** The MariaDB side: one row per stored item, claimed with a delete so no item is taken twice. */
+/** The MariaDB side: one row per stored item, and a lock so only one menu per player is open at a time. */
 final class Database implements AutoCloseable {
-
-    /** one stored item: its id and the bytes of the item */
-    record Row(long id, byte @NotNull [] data) {
-    }
 
     private final HikariDataSource source;
 
@@ -44,6 +40,13 @@ final class Database implements AutoCloseable {
                     + "created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,"
                     + "INDEX idx_owner (owner)"
                     + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+            statement.executeUpdate("ALTER TABLE storage_items ADD COLUMN IF NOT EXISTS slot INT NOT NULL DEFAULT -1");
+            statement.executeUpdate(
+                "CREATE TABLE IF NOT EXISTS storage_lock ("
+                    + "owner VARCHAR(64) NOT NULL PRIMARY KEY,"
+                    + "holder VARCHAR(96) NOT NULL,"
+                    + "expires BIGINT NOT NULL"
+                    + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
             statement.executeUpdate(
                 "CREATE TABLE IF NOT EXISTS storage_log ("
                     + "id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,"
@@ -57,27 +60,20 @@ final class Database implements AutoCloseable {
         }
     }
 
-    int count(@NotNull String owner) throws SQLException {
-        try (Connection connection = source.getConnection();
-             PreparedStatement statement = connection.prepareStatement("SELECT COUNT(*) FROM storage_items WHERE owner = ?")) {
-            statement.setString(1, owner);
-            try (ResultSet result = statement.executeQuery()) {
-                return result.next() ? result.getInt(1) : 0;
-            }
-        }
+    /** one stored item and the slot of the menu it sits in (-1: no slot known yet) */
+    record Row(int slot, byte @NotNull [] data) {
     }
 
-    @NotNull List<Row> page(@NotNull String owner, int offset, int limit) throws SQLException {
+    /** Every item of a player, the ones with a known slot first. */
+    @NotNull List<Row> load(@NotNull String owner) throws SQLException {
         final List<Row> rows = new ArrayList<>();
         try (Connection connection = source.getConnection();
              PreparedStatement statement = connection.prepareStatement(
-                 "SELECT id, item FROM storage_items WHERE owner = ? ORDER BY id LIMIT ? OFFSET ?")) {
+                 "SELECT slot, item FROM storage_items WHERE owner = ? ORDER BY slot DESC, id")) {
             statement.setString(1, owner);
-            statement.setInt(2, limit);
-            statement.setInt(3, offset);
             try (ResultSet result = statement.executeQuery()) {
                 while (result.next()) {
-                    rows.add(new Row(result.getLong(1), result.getBytes(2)));
+                    rows.add(new Row(result.getInt(1), result.getBytes(2)));
                 }
             }
         }
@@ -85,49 +81,88 @@ final class Database implements AutoCloseable {
     }
 
     /**
-     * Stores an item unless the owner already holds {@code max}.
+     * Takes the lock of a storage: only one menu at a time may be open for a player, on any realm. A lock that
+     * is not refreshed runs out, so a crashed server cannot keep a storage closed for ever.
      *
-     * @return whether it was stored
+     * @return whether {@code holder} now has the lock
      */
-    boolean insert(@NotNull String owner, byte @NotNull [] data, @NotNull String realm, int max) throws SQLException {
-        // one statement, so two realms that store at the same time cannot go over the limit by much
-        try (Connection connection = source.getConnection();
-             PreparedStatement statement = connection.prepareStatement(
-                 "INSERT INTO storage_items (owner, item, realm) "
-                     + "SELECT ?, ?, ? FROM DUAL WHERE (SELECT COUNT(*) FROM storage_items WHERE owner = ?) < ?")) {
-            statement.setString(1, owner);
-            statement.setBytes(2, data);
-            statement.setString(3, realm);
-            statement.setString(4, owner);
-            statement.setInt(5, max);
-            return statement.executeUpdate() == 1;
+    boolean lock(@NotNull String owner, @NotNull String holder, long ttlMillis) throws SQLException {
+        final long now = System.currentTimeMillis();
+        try (Connection connection = source.getConnection()) {
+            try (PreparedStatement statement = connection.prepareStatement(
+                "INSERT IGNORE INTO storage_lock (owner, holder, expires) VALUES (?, ?, ?)")) {
+                statement.setString(1, owner);
+                statement.setString(2, holder);
+                statement.setLong(3, now + ttlMillis);
+                if (statement.executeUpdate() == 1) {
+                    return true;
+                }
+            }
+            try (PreparedStatement statement = connection.prepareStatement(
+                "UPDATE storage_lock SET holder = ?, expires = ? WHERE owner = ? AND (holder = ? OR expires < ?)")) {
+                statement.setString(1, holder);
+                statement.setLong(2, now + ttlMillis);
+                statement.setString(3, owner);
+                statement.setString(4, holder);
+                statement.setLong(5, now);
+                return statement.executeUpdate() == 1;
+            }
         }
     }
 
-    /** Stores an item without the limit, for an item that must not be lost (it came out and did not fit). */
-    void insertForce(@NotNull String owner, byte @NotNull [] data, @NotNull String realm) throws SQLException {
+    void unlock(@NotNull String owner, @NotNull String holder) throws SQLException {
         try (Connection connection = source.getConnection();
              PreparedStatement statement = connection.prepareStatement(
-                 "INSERT INTO storage_items (owner, item, realm) VALUES (?, ?, ?)")) {
+                 "DELETE FROM storage_lock WHERE owner = ? AND holder = ?")) {
             statement.setString(1, owner);
-            statement.setBytes(2, data);
-            statement.setString(3, realm);
+            statement.setString(2, holder);
             statement.executeUpdate();
         }
     }
 
     /**
-     * Takes an item out of the storage. Only one realm can succeed for the same item.
+     * Writes the whole content of a menu, in one transaction. Nothing is written when the lock was lost, so a
+     * menu that ran out of time cannot overwrite what another realm saved.
      *
-     * @return whether this call removed it
+     * @return whether the content was written
      */
-    boolean claim(long id, @NotNull String owner) throws SQLException {
-        try (Connection connection = source.getConnection();
-             PreparedStatement statement = connection.prepareStatement(
-                 "DELETE FROM storage_items WHERE id = ? AND owner = ?")) {
-            statement.setLong(1, id);
-            statement.setString(2, owner);
-            return statement.executeUpdate() == 1;
+    boolean save(@NotNull String owner, @NotNull String holder, long ttlMillis, @NotNull String realm,
+                 @NotNull List<Row> rows) throws SQLException {
+        try (Connection connection = source.getConnection()) {
+            connection.setAutoCommit(false);
+            try {
+                try (PreparedStatement statement = connection.prepareStatement(
+                    "UPDATE storage_lock SET expires = ? WHERE owner = ? AND holder = ?")) {
+                    statement.setLong(1, System.currentTimeMillis() + ttlMillis);
+                    statement.setString(2, owner);
+                    statement.setString(3, holder);
+                    if (statement.executeUpdate() != 1) {
+                        connection.rollback();
+                        return false;
+                    }
+                }
+                try (PreparedStatement statement = connection.prepareStatement(
+                    "DELETE FROM storage_items WHERE owner = ?")) {
+                    statement.setString(1, owner);
+                    statement.executeUpdate();
+                }
+                try (PreparedStatement statement = connection.prepareStatement(
+                    "INSERT INTO storage_items (owner, item, realm, slot) VALUES (?, ?, ?, ?)")) {
+                    for (Row row : rows) {
+                        statement.setString(1, owner);
+                        statement.setBytes(2, row.data());
+                        statement.setString(3, realm);
+                        statement.setInt(4, row.slot());
+                        statement.addBatch();
+                    }
+                    statement.executeBatch();
+                }
+                connection.commit();
+                return true;
+            } catch (SQLException | RuntimeException e) {
+                connection.rollback();
+                throw e;
+            }
         }
     }
 

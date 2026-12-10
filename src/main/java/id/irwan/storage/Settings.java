@@ -22,7 +22,6 @@ final class Settings {
     final String password;
     final int poolSize;
     final String realm;
-    final int maxItems;
 
     private final List<String> suffixes = new ArrayList<>();
     private final Set<Material> materials = new HashSet<>();
@@ -38,7 +37,6 @@ final class Settings {
         password = config.getString("database.password", "");
         poolSize = Math.max(1, config.getInt("database.pool-size", 4));
         realm = config.getString("realm", "realm");
-        maxItems = Math.max(1, Math.min(27, config.getInt("max-items", 27)));
 
         for (String suffix : config.getStringList("gear.suffixes")) {
             suffixes.add(suffix.toUpperCase(Locale.ROOT));
@@ -73,7 +71,8 @@ final class Settings {
     }
 
     @NotNull String raw(@NotNull String path) {
-        return config.getString("messages." + path, path);
+        final String text = config.getString("messages." + path);
+        return text != null ? text : path;
     }
 
     @NotNull List<String> rawList(@NotNull String path) {

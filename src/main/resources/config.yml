@@ -13,9 +13,6 @@ database:
 # Name of this realm, written to the log table (skyblock, survival, ...)
 realm: skyblock
 
-# Maximum items per player. The menu has 27 slots, so values above 27 are capped.
-max-items: 27
-
 # What may be stored. A material counts as gear when its name ends with one of
 # the suffixes or is listed under "materials".
 gear:
@@ -48,13 +45,8 @@ gear:
 
 messages:
   prefix: "&8[&bStorage&8] "
-  stored: "&aStored &f%item%&a."
-  taken: "&aTaken &f%item%&a."
   not-gear: "&cOnly gear can be stored."
-  full: "&cYour storage is full (%max% items)."
-  inventory-full: "&cYour inventory is full. Free up a slot first."
-  already-taken: "&cThat item is no longer in the storage."
-  busy: "&cPlease wait, your last action is still being processed."
+  locked: "&cThis storage is already open, here or on another realm. Close it there first."
   error: "&cThe storage database is unavailable. Please try again later."
   staff-only: "&cYou do not have permission to open other players' storage."
   usage-staff: "&cUsage: /storage view <player>"
