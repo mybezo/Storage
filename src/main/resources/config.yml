@@ -58,11 +58,17 @@ gear:
   # Never accepted, even if it matches the lists above or a "deposit" entry
   blocked-materials: []
 
-# The ore list. A material counts as ore when its name ends with one of the suffixes or is listed under "materials".
+# The ore list (also holds the other survival resources: cobblestone, logs, saplings, leaves). A material counts as ore when its name ends with one of the suffixes or is listed under "materials".
 ore:
   suffixes:
     - _ORE
+    - _LOG
+    - _SAPLING
+    - _LEAVES
   materials:
+    - COBBLESTONE
+    - COBBLED_DEEPSLATE
+    - MANGROVE_PROPAGULE
     - RAW_IRON
     - RAW_COPPER
     - RAW_GOLD
