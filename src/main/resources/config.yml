@@ -1,5 +1,5 @@
-# Storage: a gear storage shared by every realm that uses the same database.
-# All servers need identical database settings. "realm" only names this server in the log.
+# Storage: a storage shared by every realm that uses the same database.
+# All servers need identical database settings, but each one needs its own "realm" name.
 
 database:
   host: 127.0.0.1
@@ -10,10 +10,25 @@ database:
   # number of database connections kept open
   pool-size: 4
 
-# Name of this realm, written to the log table (skyblock, survival, ...)
+# Name of this realm (skyblock, survival, ...). Items remember the realm they were stored from, and can only
+# be taken out on a different realm. It also selects the "deposit" rules below.
 realm: skyblock
 
-# What may be stored. A material counts as gear when its name ends with one of
+# What each realm may put into the storage, by realm name. A realm without an entry here accepts gear only.
+#   gear:      the gear list below
+#   ore:       the ore list below
+#   materials: extra materials accepted on top of that
+deposit:
+  skyblock:
+    gear: true
+    ore: false
+    materials: []
+  survival:
+    gear: false
+    ore: true
+    materials: []
+
+# The gear list. A material counts as gear when its name ends with one of
 # the suffixes or is listed under "materials".
 gear:
   suffixes:
@@ -40,12 +55,36 @@ gear:
     - BRUSH
     - WARPED_FUNGUS_ON_A_STICK
     - CARROT_ON_A_STICK
-  # Never accepted, even if it matches the lists above
+  # Never accepted, even if it matches the lists above or a "deposit" entry
   blocked-materials: []
+
+# The ore list. A material counts as ore when its name ends with one of the suffixes or is listed under "materials".
+ore:
+  suffixes:
+    - _ORE
+  materials:
+    - RAW_IRON
+    - RAW_COPPER
+    - RAW_GOLD
+    - COAL
+    - CHARCOAL
+    - DIAMOND
+    - EMERALD
+    - LAPIS_LAZULI
+    - REDSTONE
+    - QUARTZ
+    - AMETHYST_SHARD
+    - ANCIENT_DEBRIS
+    - NETHERITE_SCRAP
+    - IRON_INGOT
+    - COPPER_INGOT
+    - GOLD_INGOT
+    - NETHERITE_INGOT
 
 messages:
   prefix: "&8[&bStorage&8] "
-  not-gear: "&cOnly gear can be stored."
+  not-allowed: "&cThis item cannot be stored from this realm."
+  own-item: "&cItems stored from this realm can only be taken out on another realm."
   locked: "&cThis storage is already open, here or on another realm. Close it there first."
   error: "&cThe storage database is unavailable. Please try again later."
   staff-only: "&cYou do not have permission to open other players' storage."

@@ -7,6 +7,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.inventory.ClickType;
+import org.bukkit.event.inventory.InventoryAction;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
@@ -34,7 +35,11 @@ import java.util.logging.Level;
  * <p>
  * While a menu is open its owner is locked in the database, so no other realm (or staff member) can open the same
  * storage at the same time. Every change is written to the database right away, the lock is released when the
- * menu closes. Only gear may be put in.
+ * menu closes.
+ * <p>
+ * Every stored item remembers the realm it was put in from. What may be put in depends on the realm (see the
+ * {@code deposit} section of the config), and an item can only be taken out on a realm other than the one it was
+ * put in from, so the storage works as a one-way hand-over per item. Staff viewing a storage are not restricted.
  */
 final class StorageGui implements InventoryHolder {
 
@@ -58,6 +63,8 @@ final class StorageGui implements InventoryHolder {
     private final Inventory inventory;
     /** items that could not be read: their slot and original bytes, kept untouched and not movable */
     private final Map<Integer, byte[]> broken = new HashMap<>();
+    /** the realm every filled slot was stored from, null for an empty slot */
+    private final String[] origins = new String[SIZE];
 
     private boolean saving;
     private boolean dirty;
@@ -127,7 +134,7 @@ final class StorageGui implements InventoryHolder {
         final List<Database.Row> loose = new ArrayList<>();
         for (Database.Row row : rows) {
             if (row.slot() >= 0 && row.slot() < SIZE && inventory.getItem(row.slot()) == null && !broken.containsKey(row.slot())) {
-                place(row.slot(), row.data());
+                place(row.slot(), row.data(), row.realm());
             } else {
                 loose.add(row);
             }
@@ -135,7 +142,7 @@ final class StorageGui implements InventoryHolder {
         for (Database.Row row : loose) {
             final int free = freeSlot();
             if (free >= 0) {
-                place(free, row.data());
+                place(free, row.data(), row.realm());
             } else {
                 // cannot happen with 27 slots and a limit of 27, but an item must never be dropped silently
                 plugin.getLogger().severe("The storage of " + owner + " holds more items than the menu has slots");
@@ -166,7 +173,8 @@ final class StorageGui implements InventoryHolder {
         return -1;
     }
 
-    private void place(int slot, byte @NotNull [] data) {
+    private void place(int slot, byte @NotNull [] data, @NotNull String realm) {
+        origins[slot] = realm;
         try {
             inventory.setItem(slot, ItemStack.deserializeBytes(data));
         } catch (RuntimeException e) {
@@ -182,18 +190,41 @@ final class StorageGui implements InventoryHolder {
 
     // ---- saving ----
 
+    /** An emptied slot forgets its origin, a newly filled slot belongs to this realm. */
+    private void reconcile() {
+        final String realm = plugin.settings().realm;
+        for (int slot = 0; slot < SIZE; slot++) {
+            final ItemStack item = inventory.getItem(slot);
+            if (item == null || item.getType().isAir()) {
+                origins[slot] = null;
+            } else if (origins[slot] == null) {
+                origins[slot] = realm;
+            }
+        }
+    }
+
+    /** whether the item in the slot may not be taken out here: it was stored from this very realm */
+    private boolean locked(int slot) {
+        if (foreign()) {
+            return false;
+        }
+        final ItemStack item = inventory.getItem(slot);
+        return item != null && !item.getType().isAir() && plugin.settings().realm.equals(origins[slot]);
+    }
+
     /** The content of the menu as it is now. */
     private @NotNull List<Database.Row> snapshot() {
+        reconcile();
         final List<Database.Row> rows = new ArrayList<>();
         for (int slot = 0; slot < SIZE; slot++) {
             final byte[] original = broken.get(slot);
             if (original != null) {
-                rows.add(new Database.Row(slot, original));
+                rows.add(new Database.Row(slot, original, origins[slot]));
                 continue;
             }
             final ItemStack item = inventory.getItem(slot);
             if (item != null && !item.getType().isAir()) {
-                rows.add(new Database.Row(slot, item.serializeAsBytes()));
+                rows.add(new Database.Row(slot, item.serializeAsBytes(), origins[slot]));
             }
         }
         return rows;
@@ -211,11 +242,10 @@ final class StorageGui implements InventoryHolder {
         saving = true;
         dirty = false;
         final List<Database.Row> rows = snapshot();
-        final String realm = plugin.settings().realm;
         Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
             boolean written = false;
             try {
-                written = plugin.database().save(owner, holder, LOCK_MILLIS, realm, rows);
+                written = plugin.database().save(owner, holder, LOCK_MILLIS, rows);
             } catch (SQLException | RuntimeException e) {
                 plugin.getLogger().log(Level.WARNING, "Cannot save the storage of " + owner, e);
             }
@@ -290,7 +320,7 @@ final class StorageGui implements InventoryHolder {
                 gui.heartbeat.cancel();
             }
             try {
-                plugin.database().save(gui.owner, gui.holder, LOCK_MILLIS, plugin.settings().realm, gui.snapshot());
+                plugin.database().save(gui.owner, gui.holder, LOCK_MILLIS, gui.snapshot());
             } catch (SQLException | RuntimeException e) {
                 plugin.getLogger().log(Level.SEVERE, "Cannot save the storage of " + gui.owner + " on shutdown", e);
             }
@@ -306,10 +336,10 @@ final class StorageGui implements InventoryHolder {
         if (incoming == null || incoming.getType().isAir()) {
             return false;
         }
-        if (plugin.settings().isGear(incoming.getType())) {
+        if (foreign() || plugin.settings().canDeposit(incoming.getType())) {
             return false;
         }
-        player.sendMessage(plugin.settings().message("not-gear"));
+        player.sendMessage(plugin.settings().message("not-allowed"));
         return true;
     }
 
@@ -321,20 +351,30 @@ final class StorageGui implements InventoryHolder {
             this.plugin = plugin;
         }
 
-        /** checks what would enter the menu: only gear may go in, and a slot that holds a broken item stays */
+        /**
+         * checks what would enter the menu (only what this realm accepts) and what would leave it (only what was
+         * stored from another realm); a slot that holds a broken item stays
+         */
         @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
         public void onClick(@NotNull InventoryClickEvent event) {
             final Inventory top = event.getView().getTopInventory();
             if (!(top.getHolder() instanceof StorageGui gui) || gui.dead) {
                 return;
             }
+            final ClickType click = event.getClick();
+            final InventoryAction action = event.getAction();
+            if (!gui.foreign() && action == InventoryAction.COLLECT_TO_CURSOR) {
+                // a double click would gather matching items out of locked slots
+                event.setCancelled(true);
+                return;
+            }
             final Inventory clicked = event.getClickedInventory();
             if (clicked == null) {
                 return;
             }
-            final ClickType click = event.getClick();
             if (clicked == top) {
-                if (gui.broken.containsKey(event.getSlot())) {
+                final int slot = event.getSlot();
+                if (gui.broken.containsKey(slot)) {
                     event.setCancelled(true);
                     return;
                 }
@@ -346,13 +386,46 @@ final class StorageGui implements InventoryHolder {
                 } else {
                     incoming = event.getCursor();
                 }
+                final boolean slotFilled = !isEmpty(inventoryItem(top, slot));
+                if (!gui.foreign() && slotFilled) {
+                    if (gui.locked(slot)) {
+                        gui.player.sendMessage(gui.plugin.settings().message("own-item"));
+                        event.setCancelled(true);
+                        return;
+                    }
+                    // an item stored from another realm may only be taken out, nothing is added to or swapped with it
+                    if (!isEmpty(incoming)) {
+                        event.setCancelled(true);
+                        return;
+                    }
+                }
                 if (gui.refuses(incoming)) {
                     event.setCancelled(true);
                 }
-            } else if (event.isShiftClick() && gui.refuses(event.getCurrentItem())) {
-                // shift-click from the inventory sends the item to the menu
+            } else if (event.isShiftClick() && !isEmpty(event.getCurrentItem())) {
+                // shift-click from the inventory sends the item to the menu: placed by hand in a free slot, so it
+                // can never merge into a stack that was stored from another realm
                 event.setCancelled(true);
+                if (gui.refuses(event.getCurrentItem())) {
+                    return;
+                }
+                for (int slot = 0; slot < SIZE; slot++) {
+                    if (isEmpty(top.getItem(slot)) && !gui.broken.containsKey(slot)) {
+                        top.setItem(slot, event.getCurrentItem());
+                        event.setCurrentItem(null);
+                        changed(top);
+                        return;
+                    }
+                }
             }
+        }
+
+        private static @Nullable ItemStack inventoryItem(@NotNull Inventory inventory, int slot) {
+            return inventory.getItem(slot);
+        }
+
+        private static boolean isEmpty(@Nullable ItemStack item) {
+            return item == null || item.getType().isAir();
         }
 
         @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -365,7 +438,8 @@ final class StorageGui implements InventoryHolder {
             for (int raw : event.getRawSlots()) {
                 if (raw < top.getSize()) {
                     touchesMenu = true;
-                    if (gui.broken.containsKey(raw)) {
+                    // dragging only fills empty slots: never a broken item, never a stored stack
+                    if (gui.broken.containsKey(raw) || (!gui.foreign() && !isEmpty(top.getItem(raw)))) {
                         event.setCancelled(true);
                         return;
                     }

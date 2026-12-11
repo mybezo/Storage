@@ -60,8 +60,8 @@ final class Database implements AutoCloseable {
         }
     }
 
-    /** one stored item and the slot of the menu it sits in (-1: no slot known yet) */
-    record Row(int slot, byte @NotNull [] data) {
+    /** one stored item, the slot of the menu it sits in (-1: no slot known yet) and the realm it was stored from */
+    record Row(int slot, byte @NotNull [] data, @NotNull String realm) {
     }
 
     /** Every item of a player, the ones with a known slot first. */
@@ -69,11 +69,11 @@ final class Database implements AutoCloseable {
         final List<Row> rows = new ArrayList<>();
         try (Connection connection = source.getConnection();
              PreparedStatement statement = connection.prepareStatement(
-                 "SELECT slot, item FROM storage_items WHERE owner = ? ORDER BY slot DESC, id")) {
+                 "SELECT slot, item, realm FROM storage_items WHERE owner = ? ORDER BY slot DESC, id")) {
             statement.setString(1, owner);
             try (ResultSet result = statement.executeQuery()) {
                 while (result.next()) {
-                    rows.add(new Row(result.getInt(1), result.getBytes(2)));
+                    rows.add(new Row(result.getInt(1), result.getBytes(2), result.getString(3)));
                 }
             }
         }
@@ -126,8 +126,7 @@ final class Database implements AutoCloseable {
      *
      * @return whether the content was written
      */
-    boolean save(@NotNull String owner, @NotNull String holder, long ttlMillis, @NotNull String realm,
-                 @NotNull List<Row> rows) throws SQLException {
+    boolean save(@NotNull String owner, @NotNull String holder, long ttlMillis, @NotNull List<Row> rows) throws SQLException {
         try (Connection connection = source.getConnection()) {
             connection.setAutoCommit(false);
             try {
@@ -151,7 +150,7 @@ final class Database implements AutoCloseable {
                     for (Row row : rows) {
                         statement.setString(1, owner);
                         statement.setBytes(2, row.data());
-                        statement.setString(3, realm);
+                        statement.setString(3, row.realm());
                         statement.setInt(4, row.slot());
                         statement.addBatch();
                     }

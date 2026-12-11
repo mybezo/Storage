@@ -26,6 +26,11 @@ final class Settings {
     private final List<String> suffixes = new ArrayList<>();
     private final Set<Material> materials = new HashSet<>();
     private final Set<Material> blocked = new HashSet<>();
+    private final List<String> oreSuffixes = new ArrayList<>();
+    private final Set<Material> oreMaterials = new HashSet<>();
+    private final Set<Material> extra = new HashSet<>();
+    private final boolean depositGear;
+    private final boolean depositOre;
     private final FileConfiguration config;
 
     Settings(@NotNull FileConfiguration config) {
@@ -43,6 +48,14 @@ final class Settings {
         }
         read(config.getStringList("gear.materials"), materials);
         read(config.getStringList("gear.blocked-materials"), blocked);
+        for (String suffix : config.getStringList("ore.suffixes")) {
+            oreSuffixes.add(suffix.toUpperCase(Locale.ROOT));
+        }
+        read(config.getStringList("ore.materials"), oreMaterials);
+        final String base = "deposit." + realm + ".";
+        depositGear = config.getBoolean(base + "gear", true);
+        depositOre = config.getBoolean(base + "ore", false);
+        read(config.getStringList(base + "materials"), extra);
     }
 
     private static void read(@NotNull List<String> names, @NotNull Set<Material> into) {
@@ -54,16 +67,25 @@ final class Settings {
         }
     }
 
-    boolean isGear(@NotNull Material material) {
+    /** whether this realm accepts the material: gear and/or ore (as configured for the realm) or a listed item */
+    boolean canDeposit(@NotNull Material material) {
         if (material.isAir() || blocked.contains(material)) {
             return false;
         }
-        if (materials.contains(material)) {
+        if (extra.contains(material)) {
+            return true;
+        }
+        return (depositGear && matches(material, suffixes, materials))
+            || (depositOre && matches(material, oreSuffixes, oreMaterials));
+    }
+
+    private static boolean matches(@NotNull Material material, @NotNull List<String> endings, @NotNull Set<Material> listed) {
+        if (listed.contains(material)) {
             return true;
         }
         final String name = material.name();
-        for (String suffix : suffixes) {
-            if (name.endsWith(suffix)) {
+        for (String ending : endings) {
+            if (name.endsWith(ending)) {
                 return true;
             }
         }
