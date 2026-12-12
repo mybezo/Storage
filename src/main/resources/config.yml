@@ -14,6 +14,10 @@ database:
 # be taken out on a different realm. It also selects the "deposit" rules below.
 realm: skyblock
 
+# true: items can be taken out on any realm, including the one they were stored from.
+# false: an item can only be taken out on a different realm than the one it was stored from.
+allow-own-take: true
+
 # What each realm may put into the storage, by realm name. A realm without an entry here accepts gear only.
 #   gear:      the gear list below
 #   ore:       the ore list below

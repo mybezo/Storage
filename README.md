@@ -2,7 +2,7 @@
 
 A Paper plugin that lets players carry items between realms (for example Skyblock and Survival) through a shared MariaDB database.
 
-Put an item in on one server, take it out on another. Each item can only be taken once, so nothing can be duplicated. An item can never be taken out on the realm it was put in from.
+Put an item in on one server, take it out on another. Each item can only be taken once, so nothing can be duplicated. With `allow-own-take: false` an item can never be taken out on the realm it was put in from.
 
 ## Features
 

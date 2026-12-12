@@ -22,6 +22,8 @@ final class Settings {
     final String password;
     final int poolSize;
     final String realm;
+    /** whether items can be taken out on the realm they were stored from */
+    final boolean allowOwnTake;
 
     private final List<String> suffixes = new ArrayList<>();
     private final Set<Material> materials = new HashSet<>();
@@ -42,6 +44,7 @@ final class Settings {
         password = config.getString("database.password", "");
         poolSize = Math.max(1, config.getInt("database.pool-size", 4));
         realm = config.getString("realm", "realm");
+        allowOwnTake = config.getBoolean("allow-own-take", true);
 
         for (String suffix : config.getStringList("gear.suffixes")) {
             suffixes.add(suffix.toUpperCase(Locale.ROOT));

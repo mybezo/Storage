@@ -89,6 +89,11 @@ final class StorageGui implements InventoryHolder {
         return inventory;
     }
 
+    /** whether the take-out rules apply: not for staff, and not when the config lets items be taken back */
+    private boolean restricted() {
+        return !foreign() && !plugin.settings().allowOwnTake;
+    }
+
     private boolean foreign() {
         return !owner.equals(StoragePlugin.ownerOf(player));
     }
@@ -205,7 +210,7 @@ final class StorageGui implements InventoryHolder {
 
     /** whether the item in the slot may not be taken out here: it was stored from this very realm */
     private boolean locked(int slot) {
-        if (foreign()) {
+        if (!restricted()) {
             return false;
         }
         final ItemStack item = inventory.getItem(slot);
@@ -363,7 +368,7 @@ final class StorageGui implements InventoryHolder {
             }
             final ClickType click = event.getClick();
             final InventoryAction action = event.getAction();
-            if (!gui.foreign() && action == InventoryAction.COLLECT_TO_CURSOR) {
+            if (gui.restricted() && action == InventoryAction.COLLECT_TO_CURSOR) {
                 // a double click would gather matching items out of locked slots
                 event.setCancelled(true);
                 return;
@@ -387,7 +392,7 @@ final class StorageGui implements InventoryHolder {
                     incoming = event.getCursor();
                 }
                 final boolean slotFilled = !isEmpty(inventoryItem(top, slot));
-                if (!gui.foreign() && slotFilled) {
+                if (gui.restricted() && slotFilled) {
                     if (gui.locked(slot)) {
                         gui.player.sendMessage(gui.plugin.settings().message("own-item"));
                         event.setCancelled(true);
@@ -439,7 +444,7 @@ final class StorageGui implements InventoryHolder {
                 if (raw < top.getSize()) {
                     touchesMenu = true;
                     // dragging only fills empty slots: never a broken item, never a stored stack
-                    if (gui.broken.containsKey(raw) || (!gui.foreign() && !isEmpty(top.getItem(raw)))) {
+                    if (gui.broken.containsKey(raw) || (gui.restricted() && !isEmpty(top.getItem(raw)))) {
                         event.setCancelled(true);
                         return;
                     }
